@@ -4,6 +4,7 @@ mod api;
 mod config;
 mod hooks;
 mod il2cpp;
+mod organize;
 mod persistence;
 mod plugin_api;
 mod reflection;

@@ -1,5 +1,6 @@
 use crate::config::{save_career_races, save_root, save_tt_races};
 use crate::log;
+use crate::organize::{race_subdir, team_trials_subdir};
 use serde_json::Value;
 use std::fs::{self, File};
 use std::io::Write;
@@ -101,7 +102,7 @@ pub fn save_race_info(mut race_info: Value) {
         return;
     }
 
-    let dir = save_root().join(folder);
+    let dir = save_root().join(folder).join(race_subdir(race_type, &race_info, &now));
     if !dir.exists() {
         if let Err(e) = fs::create_dir_all(&dir) {
             log!("[RaceInfo] Failed to create dir {:?}: {}", dir, e);
@@ -213,7 +214,7 @@ pub fn save_team_trial_result(mut response: Value) {
 
     let now = chrono::Local::now();
     let filename = format!("TT-{}.json", now.format("%Y%m%d_%H%M%S_%3f"));
-    let dir = save_root().join("Team trials");
+    let dir = save_root().join("Team trials").join(team_trials_subdir(&response, &now));
 
     if !dir.exists() {
         if let Err(e) = fs::create_dir_all(&dir) {

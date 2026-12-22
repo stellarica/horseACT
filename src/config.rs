@@ -9,6 +9,7 @@ use std::{
 };
 
 static SAVE_ROOT: OnceLock<PathBuf> = OnceLock::new();
+static CONFIG_PATH: OnceLock<PathBuf> = OnceLock::new();
 static API_KEY: OnceLock<String> = OnceLock::new();
 static SERVER_URL: OnceLock<String> = OnceLock::new();
 static FIELD_BLACKLIST: OnceLock<Vec<String>> = OnceLock::new();
@@ -43,6 +44,15 @@ struct Config {
     save_career_races: bool,
     #[serde(rename = "saveTTRaces", default = "default_save_tt_races")]
     save_tt_races: bool,
+    /// CM number for the "CM23" folder when master.mdb can't be read; kept up to date automatically.
+    #[serde(rename = "championsMeetingNumber", default = "default_champions_meeting_number")]
+    champions_meeting_number: Option<u32>,
+    /// Team Trials class for the "Class N" folder when the game response doesn't include it.
+    #[serde(rename = "teamTrialsClass", default)]
+    team_trials_class: Option<u32>,
+    /// Optional explicit path to the game's master.mdb (auto-detected when empty).
+    #[serde(rename = "masterMdbPath", default)]
+    master_mdb_path: String,
 }
 
 impl Default for Config {
@@ -54,6 +64,9 @@ impl Default for Config {
             field_blacklist: default_field_blacklist(),
             save_career_races: default_save_career_races(),
             save_tt_races: default_save_tt_races(),
+            champions_meeting_number: default_champions_meeting_number(),
+            team_trials_class: None,
+            master_mdb_path: String::new(),
         }
     }
 }
@@ -64,6 +77,10 @@ fn default_save_career_races() -> bool {
 
 fn default_save_tt_races() -> bool {
     false
+}
+
+fn default_champions_meeting_number() -> Option<u32> {
+    Some(23)
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -103,6 +120,53 @@ pub fn save_tt_races() -> bool {
     *SAVE_TT_RACES
         .get()
         .expect("save TT races flag not initialized")
+}
+
+/// Reads one key from the config file at call time, so edits apply without a restart.
+fn live_value(key: &str) -> Option<serde_json::Value> {
+    let path = CONFIG_PATH.get()?;
+    let text = read_to_string(path).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    json.get(key).cloned()
+}
+
+fn live_u32(key: &str) -> Option<u32> {
+    live_value(key)
+        .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+        .filter(|&n| n > 0)
+        .map(|n| n as u32)
+}
+
+pub fn champions_meeting_number() -> Option<u32> {
+    live_u32("championsMeetingNumber")
+}
+
+pub fn team_trials_class() -> Option<u32> {
+    live_u32("teamTrialsClass")
+}
+
+pub fn master_mdb_path() -> Option<PathBuf> {
+    live_value("masterMdbPath")
+        .and_then(|v| v.as_str().map(|s| s.trim().to_string()))
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Updates one key in the config file, keeping everything else as the user left it.
+pub fn persist_u32(key: &str, value: u32) {
+    let Some(path) = CONFIG_PATH.get() else { return };
+    let mut json: serde_json::Value = read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if let Some(map) = json.as_object_mut() {
+        map.insert(key.to_string(), serde_json::Value::from(value));
+        if let Ok(text) = serde_json::to_string_pretty(&json) {
+            if let Err(e) = std::fs::write(path, text + "\n") {
+                debug_log_internal(&format!("[Config] Failed to update {}: {}", key, e));
+            }
+        }
+    }
 }
 
 pub fn is_field_blacklisted(name: &str, sensitive_fields: &[String]) -> bool {
@@ -194,6 +258,7 @@ pub fn init_paths() -> Result<(), String> {
         }
     }
 
+    let _ = CONFIG_PATH.set(cfg_path.clone());
     SAVE_ROOT
         .set(saved)
         .map_err(|_| "SAVE_ROOT was already initialized".to_string())?;

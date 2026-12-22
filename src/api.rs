@@ -63,9 +63,10 @@ const fn decode_key(s: &str) -> [u8; 32] {
 
 const DEFAULT_HMAC_KEY_HEX: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
+// An unset CI secret arrives as an empty string; treat it like a missing key.
 const HMAC_KEY_HEX: &str = match option_env!("HORSEACT_HMAC_KEY") {
-    Some(key) => key,
-    None => DEFAULT_HMAC_KEY_HEX,
+    Some(key) if !key.is_empty() => key,
+    _ => DEFAULT_HMAC_KEY_HEX,
 };
 const HMAC_KEY: [u8; 32] = decode_key(HMAC_KEY_HEX);
 
